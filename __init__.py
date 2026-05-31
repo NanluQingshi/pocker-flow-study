@@ -1,4 +1,4 @@
-import warnings, time
+import warnings, time, copy
 
 class BaseNode:
     def __init__(self): self.params, self.successors = {}, {}
@@ -32,3 +32,23 @@ class Node(BaseNode):
             except Exception as e:
                 if (self.cur_retry == self.max_retries - 1): return self.exec_fallback(prep_res, e)
                 if self.wait > 0: time.sleep(self.wait)
+
+class BatchNode(BaseNode):
+    def _exec(self, items): return[super(BatchNode, self)._exec(i) for i in (items or [])]
+
+class Flow(BaseNode):
+    def __init__(self, start = None): super().__init__(); self.start_node = start
+    def start(self, start): self.start_node = start; return start
+    def get_next_node(self, curr, action):
+        nxt = curr.successors.get(action or 'default')
+        if not nxt and curr.successors: warnings.warn(f"Flow end: '{action}' not found in {list(curr.successors)}")
+        return nxt
+    def _orch(self, shared, params = None):
+        curr, p, last_action = copy.copy(self.start_node), (params or {**self.params}), None 
+        while curr:
+            curr, p, last_action = self.get_next_node(curr, last_action), curr.prep(shared, p), curr.exec(p)
+            while curr: curr.set_params(p); last_action = curr._run(shared); curr = copy.copy(self.get_next_node(curr, last_action))
+            return last_action
+    def _run(self, shared): p = self.prep(shared); o = self._orch(shared); return self.post(shared, p, o)
+    def post(self, shared, prep_res, exec_res): return exec_res
+
