@@ -1,4 +1,4 @@
-import warnings
+import warnings, time
 
 class BaseNode:
     def __init__(self): self.params, self.successors = {}, {}
@@ -23,5 +23,12 @@ class _ConditionalTransition:
     def __init__(self, src, action): self.src, self.action = src, action
     def __rshift__(self, tgt): return self.src.next(tgt, self.action)
 
-# class Node(BaseNode):
-#     def __init__(self, )
+class Node(BaseNode):
+    def __init__(self, max_retries = 1, wait = 0): super().__init__(); self.max_retries, self.wait = max_retries, wait
+    def exec_fallback(self, prep_res, exc): raise exc 
+    def _exec(self, prep_res):
+        for self.cur_retry in range(self.max_retries):
+            try: return self.exec(prep_res)
+            except Exception as e:
+                if (self.cur_retry == self.max_retries - 1): return self.exec_fallback(prep_res, e)
+                if self.wait > 0: time.sleep(self.wait)
