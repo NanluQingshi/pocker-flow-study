@@ -1,0 +1,85 @@
+# Pocket Flow
+
+A minimalist LLM framework — Graph + Shared Store, implemented in ~100 lines.
+
+> Reference: https://the-pocket.github.io/PocketFlow
+
+## Core Abstraction
+
+LLM workflows are modeled as a **Graph + Shared Store**:
+
+- **Node** — smallest building block, runs `prep -> exec -> post`
+- **Flow** — orchestrates a graph of nodes via action-based transitions
+- **BatchNode** — processes a list of items through the same node logic
+- **Shared Store** — a dict passed through all nodes for inter-node communication
+
+## Node Lifecycle
+
+```python
+class MyNode(Node):
+    def prep(self, shared):
+        # Read from shared store, return prep_res
+        return shared["input"]
+
+    def exec(self, prep_res):
+        # Pure compute (LLM call, API, etc.), return exec_res
+        return call_llm(prep_res)
+
+    def post(self, shared, prep_res, exec_res):
+        # Write results back to shared store
+        shared["output"] = exec_res
+        # Return action string to determine next node ("default" if None)
+        return "default"
+```
+
+### Fault Tolerance
+
+```python
+node = MyNode(max_retries=3, wait=10)  # retry up to 3 times, wait 10s between retries
+
+class MyNode(Node):
+    def exec_fallback(self, prep_res, exc):
+        return "fallback result"  # called after all retries exhausted
+```
+
+## Flow & Transitions
+
+```python
+# Default transition
+node_a >> node_b
+
+# Named action transition
+node_a - "approved" >> node_b
+node_a - "rejected" >> node_c
+
+flow = Flow(start=node_a)
+flow.run(shared)
+```
+
+## Batch Node
+
+```python
+class MyBatch(BatchNode):
+    def exec(self, item):
+        return process(item)
+
+# prep() should return a list; exec() is called once per item
+```
+
+## Nested Flows
+
+A `Flow` is also a `Node`, so flows can be composed:
+
+```python
+sub_flow = Flow(start=node_a)
+sub_flow >> node_c
+parent_flow = Flow(start=sub_flow)
+parent_flow.run(shared)
+```
+
+## Operator Shortcuts
+
+```python
+node_a >> node_b              # equivalent to node_a.next(node_b)
+node_a - "action" >> node_b  # equivalent to node_a.next(node_b, "action")
+```
